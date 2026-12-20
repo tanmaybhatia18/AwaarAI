@@ -287,82 +287,82 @@ def retrieve(question, top_k=TOP_K):
 # ==========================================
 
 def generate_answer(question):
+    results = retrieve(question)
 
-    def generate_answer(question):
-        results = retrieve(question)
+    if not results:
+        yield "No relevant information found in the PDF."
+        return
 
-        if not results:
-            yield "No relevant information found in the PDF."
-            return
+    context = ""
 
-        context = ""
+    for result in results:
+        context += (
+            f"\nPage {result['page']}:\n"
+            f"{result['text']}\n"
+        )
 
-        for result in results:
-            context += (
-                f"\nPage {result['page']}:\n"
-                f"{result['text']}\n"
-            )
+    prompt = f"""
+    Answer the question using ONLY the PDF context below.
 
-        prompt = f"""
-        Answer the question using ONLY the PDF context below.
+    Instructions:
+    1. Do not invent information.
+    2. Give clear and accurate explanations.
+    3. Mention relevant PDF page numbers.
+    4. If the answer is not available in the PDF,
+       clearly say so.
+    5. Keep the answer concise but informative.
 
-        Instructions:
-        1. Do not invent information.
-        2. Give clear and accurate explanations.
-        3. Mention relevant PDF page numbers.
-        4. If the answer is not available in the PDF,
-           clearly say so.
-        5. Keep the answer concise but informative.
+    PDF CONTEXT:
+    {context}
 
-        PDF CONTEXT:
-        {context}
+    QUESTION:
+    {question}
+    """
 
-        QUESTION:
-        {question}
-        """
+    answer = ""
 
-        answer = ""
-
-        if USE_GEMINI:
-            response_stream = (
-                gemini_client.models.generate_content_stream(
-                    model="gemini-3.8-flash",
-                    contents=prompt,
-                    config={
-                        "temperature": 0.2,
-                        "max_output_tokens": 180
-                    }
-                )
-            )
-
-            for chunk in response_stream:
-                if chunk.text:
-                    answer += chunk.text
-                    yield answer
-
-        else:
-            response_stream = client.chat(
-                model=LLM_MODEL,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                stream=True,
-                keep_alive="10m",
-                options={
-                    "num_predict": 180,
-                    "num_ctx": 2048,
-                    "temperature": 0.2
+    if USE_GEMINI:
+        response_stream = (
+            gemini_client.models.generate_content_stream(
+                model="gemini-3.0-flash",
+                contents=prompt,
+                config={
+                    "temperature": 0.2,
+                    "max_output_tokens": 180
                 }
             )
+        )
 
-            for chunk in response_stream:
-                content = chunk["message"]["content"]
+        if response_stream is None:
+            yield "Gemini returned an empty response."
+            return
 
-                if content:
-                    answer += content
-                    yield answer
+        for chunk in response_stream:
+            if chunk.text:
+                answer += chunk.text
+                yield answer
 
+    else:
+        response_stream = client.chat(
+            model=LLM_MODEL,
+            messages=[
+                {"role": "user", "content": prompt}
+            ],
+            stream=True,
+            keep_alive="10m",
+            options={
+                "num_predict": 180,
+                "num_ctx": 2048,
+                "temperature": 0.2
+            }
+        )
 
+        for chunk in response_stream:
+            content = chunk["message"]["content"]
+
+            if content:
+                answer += content
+                yield answer
 # ==========================================
 # STEP 6: CHAT FUNCTION
 # ==========================================
