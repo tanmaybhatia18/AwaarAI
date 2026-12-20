@@ -576,7 +576,7 @@ with gr.Blocks(css=custom_css) as demo:
             gr.Markdown("### 💬 Chat with your document")
 
             chatbot = gr.Chatbot(
-                label="Conversation"''
+                label="Conversation",
                 elem_id="chatbot"
             )
 
