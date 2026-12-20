@@ -129,6 +129,21 @@ def generate_embeddings(texts, progress=None):
 # ==========================================
 
 def process_pdf(file_path, progress=gr.Progress()):
+    # Handle Gradio uploaded file formats
+    if isinstance(file_path, list):
+        file_path = file_path[0] if file_path else None
+
+    if isinstance(file_path, dict):
+        file_path = file_path.get("path") or file_path.get("name")
+
+    elif hasattr(file_path, "path"):
+        file_path = file_path.path
+
+    elif hasattr(file_path, "name"):
+        file_path = file_path.name
+
+    if not file_path:
+        return "Please upload a PDF first."
 
     global rag_index, rag_chunks, document_name
     if isinstance(file_path, list):
