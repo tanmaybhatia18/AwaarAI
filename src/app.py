@@ -131,6 +131,11 @@ def generate_embeddings(texts, progress=None):
 def process_pdf(file_path, progress=gr.Progress()):
 
     global rag_index, rag_chunks, document_name
+    if isinstance(file_path, list):
+        file_path = file_path[0] if file_path else None
+
+    if not file_path:
+        return "Please upload a PDF first."
 
     if not file_path:
         return "Please upload a PDF first."
