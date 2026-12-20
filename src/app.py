@@ -37,6 +37,9 @@ USE_GEMINI = gemini_client is not None
 # Global RAG database
 documents={}
 selected_document=None
+rag_index = None
+rag_chunks = []
+document_name = None
 
 
 # ==========================================
@@ -243,20 +246,39 @@ def process_pdf(file_path, progress=gr.Progress()):
 # STEP 4: RETRIEVE RELEVANT CHUNKS
 # ==========================================
 
+
 def retrieve(question, top_k=TOP_K):
 
     if rag_index is None:
         return []
 
-    response = client.embed(
-        model=EMBED_MODEL,
-        input=question
-    )
+    # Use the same embedding provider used to process the PDF
+    if USE_GEMINI:
+        response = gemini_client.models.embed_content(
+            model="gemini-embedding-001",
+            contents=question,
+            config={
+                "task_type": "RETRIEVAL_QUERY",
+                "output_dimensionality": 768
+            }
+        )
 
-    query_embedding = np.array(
-        response["embeddings"],
-        dtype="float32"
-    )
+        query_embedding = np.array(
+            [response.embeddings[0].values],
+            dtype="float32"
+        )
+
+    else:
+        response = client.embed(
+            model=EMBED_MODEL,
+            input=question,
+            keep_alive="10m"
+        )
+
+        query_embedding = np.array(
+            response["embeddings"],
+            dtype="float32"
+        )
 
     distances, indices = rag_index.search(
         query_embedding,
@@ -265,10 +287,7 @@ def retrieve(question, top_k=TOP_K):
 
     results = []
 
-    for distance, idx in zip(
-        distances[0],
-        indices[0]
-    ):
+    for distance, idx in zip(distances[0], indices[0]):
 
         if idx == -1:
             continue
@@ -324,7 +343,7 @@ def generate_answer(question):
     if USE_GEMINI:
         response_stream = (
             gemini_client.models.generate_content_stream(
-                model="gemini-3.0-flash",
+                model="gemini-3.8-flash",
                 contents=prompt,
                 config={
                     "temperature": 0.2,

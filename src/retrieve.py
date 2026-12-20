@@ -1,33 +1,51 @@
 def retrieve(question, top_k=TOP_K):
-    if rag_index is None:
-        return []
 
-    response = client.embed(
-        model=EMBED_MODEL,
-        input=question,
-        keep_alive="10m"
-    )
+    def retrieve(question, top_k=TOP_K):
+        if rag_index is None:
+            return []
 
-    query_embedding = np.array(
-        response["embeddings"],
-        dtype="float32"
-    )
+        if USE_GEMINI:
+            response = gemini_client.models.embed_content(
+                model="gemini-embedding-001",
+                contents=question,
+                config={
+                    "task_type": "RETRIEVAL_QUERY",
+                    "output_dimensionality": 768
+                }
+            )
 
-    distances, indices = rag_index.search(
-        query_embedding,
-        min(top_k, len(rag_chunks))
-    )
+            query_embedding = np.array(
+                [response.embeddings[0].values],
+                dtype="float32"
+            )
 
-    results = []
+        else:
+            response = client.embed(
+                model=EMBED_MODEL,
+                input=question,
+                keep_alive="10m"
+            )
 
-    for distance, idx in zip(distances[0], indices[0]):
-        if idx == -1:
-            continue
+            query_embedding = np.array(
+                response["embeddings"],
+                dtype="float32"
+            )
 
-        results.append({
-            "text": rag_chunks[idx]["text"],
-            "page": rag_chunks[idx]["page"],
-            "distance": float(distance)
-        })
+        distances, indices = rag_index.search(
+            query_embedding,
+            min(top_k, len(rag_chunks))
+        )
 
-    return results
+        results = []
+
+        for distance, idx in zip(distances[0], indices[0]):
+            if idx == -1:
+                continue
+
+            results.append({
+                "text": rag_chunks[idx]["text"],
+                "page": rag_chunks[idx]["page"],
+                "distance": float(distance)
+            })
+
+        return results
