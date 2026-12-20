@@ -191,6 +191,11 @@ def process_pdf(file_path, progress=gr.Progress()):
             texts,
             progress
         )
+        print("EMBEDDING TYPE:", type(embeddings), flush=True)
+        print("EMBEDDING IS NONE:", embeddings is None, flush=True)
+
+        if embeddings is not None:
+            print("EMBEDDING SHAPE:", embeddings.shape, flush=True)
 
         embedding_time = time.time() - start
 
