@@ -5,6 +5,8 @@ import numpy as np
 import faiss
 import ollama
 import gradio as gr
+import os
+from google import genai
 
 from pypdf import PdfReader
 
@@ -22,6 +24,15 @@ BATCH_SIZE = 32
 TOP_K = 3
 
 client = ollama.Client()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
+gemini_client = (
+    genai.Client(api_key=GEMINI_API_KEY)
+    if GEMINI_API_KEY
+    else None
+)
+
+USE_GEMINI = gemini_client is not None
 
 # Global RAG database
 documents={}
@@ -65,50 +76,53 @@ def extract_pdf(file_path):
 
 def generate_embeddings(texts, progress=None):
 
-    all_embeddings = []
+    def generate_embeddings(texts, progress=None):
+        all_embeddings = []
 
-    total_batches = (
-        len(texts) + 7
-    ) // 8
+        total_batches = (len(texts) + 15) // 16
 
-    for i in range(0, len(texts), 8):
+        for i in range(0, len(texts), 16):
+            batch = texts[i:i + 16]
 
-        batch = texts[i:i + 8]
+            if USE_GEMINI:
+                response = gemini_client.models.embed_content(
+                    model="gemini-embedding-001",
+                    contents=batch,
+                    config={
+                        "task_type": "RETRIEVAL_DOCUMENT",
+                        "output_dimensionality": 768
+                    }
+                )
 
-        batch_start = time.time()
+                batch_embeddings = [
+                    item.values for item in response.embeddings
+                ]
 
-        print(
-            f"Embedding batch {i // 8 + 1}/{total_batches}...",
-            flush=True
-        )
+            else:
+                response = client.embed(
+                    model=EMBED_MODEL,
+                    input=batch,
+                    keep_alive="10m"
+                )
 
-        response = client.embed(
-            model=EMBED_MODEL,
-            input=batch,
-            keep_alive="10m"
-        )
+                batch_embeddings = response["embeddings"]
 
-        all_embeddings.extend(
-            response["embeddings"]
-        )
+            all_embeddings.extend(batch_embeddings)
 
-        elapsed = time.time() - batch_start
-
-        print(
-            f"Batch completed in {elapsed:.2f}s",
-            flush=True
-        )
-
-        if progress:
-            progress(
-                min((i + len(batch)) / len(texts), 1),
-                desc=f"Embedding {i + len(batch)}/{len(texts)}"
+            batch_number = i // 16 + 1
+            print(
+                f"Embedding batch: {batch_number}/{total_batches}",
+                flush=True
             )
 
-    return np.asarray(
-        all_embeddings,
-        dtype=np.float32
-    )
+            if progress is not None:
+                progress(
+                    batch_number / total_batches,
+                    desc=f"Generating embeddings: {batch_number}/{total_batches}"
+                )
+
+        return np.array(all_embeddings, dtype="float32")
+
 
 # ==========================================
 # STEP 3: UPLOAD AND PROCESS PDF
@@ -248,87 +262,79 @@ def retrieve(question, top_k=TOP_K):
 
 def generate_answer(question):
 
-    start_time = time.time()
+    def generate_answer(question):
+        results = retrieve(question)
 
-    # Retrieve relevant PDF chunks
-    results = retrieve(question)
+        if not results:
+            yield "No relevant information found in the PDF."
+            return
 
-    retrieval_time = time.time() - start_time
+        context = ""
 
-    if not results:
-        yield "No relevant information found in the PDF."
-        return
+        for result in results:
+            context += (
+                f"\nPage {result['page']}:\n"
+                f"{result['text']}\n"
+            )
 
-    # Build context
-    context = ""
+        prompt = f"""
+        Answer the question using ONLY the PDF context below.
 
-    for result in results:
+        Instructions:
+        1. Do not invent information.
+        2. Give clear and accurate explanations.
+        3. Mention relevant PDF page numbers.
+        4. If the answer is not available in the PDF,
+           clearly say so.
+        5. Keep the answer concise but informative.
 
-        context += (
-            f"\nPage {result['page']}:\n"
-            f"{result['text']}\n"
-        )
+        PDF CONTEXT:
+        {context}
 
-    generation_start = time.time()
+        QUESTION:
+        {question}
+        """
 
-    prompt = f"""
-    Answer the question using ONLY the PDF context below.
+        answer = ""
 
-    Instructions:
-    1. Do not invent information.
-    2. Give clear and accurate explanations.
-    3. Mention relevant PDF page numbers.
-    4. If the answer is not available in the PDF,
-       clearly say so.
-    5. Keep the answer concise but informative.
+        if USE_GEMINI:
+            response_stream = (
+                gemini_client.models.generate_content_stream(
+                    model="gemini-3.8-flash",
+                    contents=prompt,
+                    config={
+                        "temperature": 0.2,
+                        "max_output_tokens": 180
+                    }
+                )
+            )
 
-    PDF CONTEXT:
-    {context}
+            for chunk in response_stream:
+                if chunk.text:
+                    answer += chunk.text
+                    yield answer
 
-    QUESTION:
-    {question}
-    """
+        else:
+            response_stream = client.chat(
+                model=LLM_MODEL,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                stream=True,
+                keep_alive="10m",
+                options={
+                    "num_predict": 180,
+                    "num_ctx": 2048,
+                    "temperature": 0.2
+                }
+            )
 
-    response = client.chat(
-        model=LLM_MODEL,
-        messages=[
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
-        stream=True,
-        keep_alive="10m",
-        options={
-            "num_predict": 180,
-            "num_ctx": 2048,
-            "temperature": 0.2,
-        }
-    )
+            for chunk in response_stream:
+                content = chunk["message"]["content"]
 
-    answer = ""
-
-    for chunk in response:
-
-        content = chunk["message"]["content"]
-
-        if content:
-            answer += content
-            yield answer
-
-    generation_time = time.time() - generation_start
-
-    print(
-        f"\nRetrieval time: {retrieval_time:.2f}s"
-    )
-
-    print(
-        f"Generation time: {generation_time:.2f}s"
-    )
-
-    print(
-        f"Total time: {time.time() - start_time:.2f}s"
-    )
+                if content:
+                    answer += content
+                    yield answer
 
 
 # ==========================================
@@ -570,6 +576,6 @@ if __name__ == "__main__":
 
     demo.launch(
         server_name="127.0.0.1",
-        server_port=7860,
-        share=True
+        server_port=int(os.environ.get("PORT",7862)),
+        share=False
     )
