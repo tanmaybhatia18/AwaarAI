@@ -3,3 +3,4 @@ ollama
 faiss-cpu
 numpy
 pypdf
+google-genai
