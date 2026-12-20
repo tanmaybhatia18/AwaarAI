@@ -74,54 +74,55 @@ def extract_pdf(file_path):
 # STEP 2: GENERATE EMBEDDINGS
 # ==========================================
 
+
 def generate_embeddings(texts, progress=None):
+    all_embeddings = []
 
-    def generate_embeddings(texts, progress=None):
-        all_embeddings = []
+    batch_size = 16
+    total_batches = (len(texts) + batch_size - 1) // batch_size
 
-        total_batches = (len(texts) + 15) // 16
+    for i in range(0, len(texts), batch_size):
+        batch = texts[i:i + batch_size]
 
-        for i in range(0, len(texts), 16):
-            batch = texts[i:i + 16]
-
-            if USE_GEMINI:
-                response = gemini_client.models.embed_content(
-                    model="gemini-embedding-001",
-                    contents=batch,
-                    config={
-                        "task_type": "RETRIEVAL_DOCUMENT",
-                        "output_dimensionality": 768
-                    }
-                )
-
-                batch_embeddings = [
-                    item.values for item in response.embeddings
-                ]
-
-            else:
-                response = client.embed(
-                    model=EMBED_MODEL,
-                    input=batch,
-                    keep_alive="10m"
-                )
-
-                batch_embeddings = response["embeddings"]
-
-            all_embeddings.extend(batch_embeddings)
-
-            batch_number = i // 16 + 1
-            print(
-                f"Embedding batch: {batch_number}/{total_batches}",
-                flush=True
+        if USE_GEMINI:
+            response = gemini_client.models.embed_content(
+                model="gemini-embedding-001",
+                contents=batch,
+                config={
+                    "task_type": "RETRIEVAL_DOCUMENT",
+                    "output_dimensionality": 768
+                }
             )
 
-            if progress is not None:
-                progress(
-                    batch_number / total_batches,
-                    desc=f"Generating embeddings: {batch_number}/{total_batches}"
-                )
+            batch_embeddings = [
+                item.values for item in response.embeddings
+            ]
 
-        return np.array(all_embeddings, dtype="float32")
+        else:
+            response = client.embed(
+                model=EMBED_MODEL,
+                input=batch,
+                keep_alive="10m"
+            )
+
+            batch_embeddings = response["embeddings"]
+
+        all_embeddings.extend(batch_embeddings)
+
+        batch_number = i // batch_size + 1
+
+        print(
+            f"Embedding batch: {batch_number}/{total_batches}",
+            flush=True
+        )
+
+        if progress is not None:
+            progress(
+                batch_number / total_batches,
+                desc=f"Generating embeddings: {batch_number}/{total_batches}"
+            )
+
+    return np.array(all_embeddings, dtype="float32")
 
 
 # ==========================================
