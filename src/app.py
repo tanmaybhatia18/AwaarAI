@@ -514,6 +514,30 @@ custom_css = """
 footer {
     display: none !important;
 }
+/* Chat window light theme */
+#chatbot,
+#chatbot .message-wrap,
+#chatbot .message {
+    background: #ffffff !important;
+    color: #1e293b !important;
+}
+
+#chatbot * {
+    color: #1e293b !important;
+}
+
+/* Input fields */
+textarea,
+input {
+    background: #ffffff !important;
+    color: #1e293b !important;
+}
+
+/* Chatbot panel */
+.gradio-container {
+    background: #F8FAFC !important;
+    color: #1e293b !important;
+}
 """
 with gr.Blocks(css=custom_css) as demo:
 
@@ -552,7 +576,8 @@ with gr.Blocks(css=custom_css) as demo:
             gr.Markdown("### 💬 Chat with your document")
 
             chatbot = gr.Chatbot(
-                label="Conversation"
+                label="Conversation"''
+                elem_id="chatbot"
             )
 
             message = gr.Textbox(
